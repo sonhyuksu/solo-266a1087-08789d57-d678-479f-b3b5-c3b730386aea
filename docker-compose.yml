@@ -1,0 +1,13 @@
+services:
+  multicast-api:
+    build: .
+    image: campus-multicast-api:1.0.0
+    container_name: campus-multicast-api
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
