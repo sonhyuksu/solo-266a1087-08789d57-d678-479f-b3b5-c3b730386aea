@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 # ---------- 基础常量 ----------
 UPLINKS = ("U1", "U2")
@@ -22,6 +22,13 @@ CHANNEL_BITRATES_MBPS: dict[str, int] = {
 BUILDINGS = [f"B{i}" for i in range(1, 13)]  # B1 .. B12
 
 
+def validate_building(v: str) -> str:
+    """楼栋编号校验（开通批量与入场接口共用）。"""
+    if v not in BUILDINGS:
+        raise ValueError(f"未知楼栋 {v}，合法值: {', '.join(BUILDINGS)}")
+    return v
+
+
 # ---------- 请求模型 ----------
 class BatchItem(BaseModel):
     building: str = Field(..., description="楼栋编号，如 B1")
@@ -36,9 +43,7 @@ class BatchItem(BaseModel):
     @field_validator("building")
     @classmethod
     def _check_building(cls, v: str) -> str:
-        if v not in BUILDINGS:
-            raise ValueError(f"未知楼栋 {v}，合法值: {', '.join(BUILDINGS)}")
-        return v
+        return validate_building(v)
 
     @field_validator("allowed_uplinks")
     @classmethod
@@ -60,3 +65,40 @@ class ProvisionRequest(BaseModel):
 class SendPacketRequest(BaseModel):
     channel: Literal["C1", "C2", "C3", "C4"]
     packet_no: int = Field(..., ge=0, description="编号包号（非负整数）")
+    is_keyframe: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("is_keyframe", "keyframe"),
+        description="试发时标记该包是否为关键帧（也接受 keyframe 字段名）",
+    )
+
+
+class EnterPlaybackRequest(BaseModel):
+    """楼栋播放器中途入场请求：选择本楼已开通频道并给出两类等待/补领预算。"""
+
+    building: str = Field(..., description="入场楼栋编号，如 B1")
+    channel: Literal["C1", "C2", "C3", "C4"] = Field(
+        ..., description="本楼已开通的频道"
+    )
+    max_wait_packets: int = Field(
+        ...,
+        ge=0,
+        description="最多愿意等待多少个入场后的后续实收包（等新关键帧的额度）",
+    )
+    max_backfill_packets: int = Field(
+        ...,
+        ge=0,
+        description="最多愿意从楼栋缓存补领多少个入场前的包（含起播关键帧）",
+    )
+
+    @field_validator("building")
+    @classmethod
+    def _check_building(cls, v: str) -> str:
+        return validate_building(v)
+
+
+class FetchPacketsRequest(BaseModel):
+    """播放器分批领包：单批最多领取的包数。"""
+
+    max_packets: int = Field(
+        default=8, ge=1, le=64, description="本批最多交付的包数（1..64）"
+    )

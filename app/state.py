@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 
 from app.models import UPLINKS
+from app.playback import PlaybackManager
 from app.solver import Subscription, _uplink_view
 
 
@@ -38,7 +39,9 @@ class Forwarder:
         channel: str,
         packet_no: int,
         subscriptions: list[Subscription],
+        is_keyframe: bool = False,
     ) -> dict:
+        # is_keyframe 仅标记关键帧，不改变转发/去重规则
         subs = [s for s in subscriptions if s.channel == channel]
         # 每路上联实际发出的份数：该上联承载此频道即 1 份，否则 0
         uplink_copies = {u: 0 for u in UPLINKS}
@@ -52,6 +55,7 @@ class Forwarder:
         entry = {
             "channel": channel,
             "packet_no": packet_no,
+            "is_keyframe": is_keyframe,
             "uplink_copies": uplink_copies,
             "delivered": delivered,
         }
@@ -69,7 +73,9 @@ class AppState:
             Subscription(s.building, s.channel, s.uplink) for s in SEED_SUBSCRIPTIONS
         ]
         self.forwarder = Forwarder()
-        # 串行化写操作（开通/转发/清空），保证只有一套已生效分配被使用
+        # 楼栋按频道的最近 16 个实收包缓存 + 入场会话（模拟入场/追赶/断点恢复）
+        self.playback = PlaybackManager()
+        # 串行化写操作（开通/转发/清空/入场决策与领包），保证只有一套已生效分配被使用
         self.lock = asyncio.Lock()
 
     @property
